@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <title>Spelhubb</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    :root { --bg: #0f172a; --surface: #1e293b; --primary: #3b82f6; --danger: #ef4444; --text: #f8fafc; --text-muted: #94a3b8; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body { font-family: system-ui, -apple-system, sans-serif; background-color: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    .view { display: none; flex-direction: column; height: 100%; width: 100%; }
+    .view.active { display: flex; }
+    header { background-color: var(--surface); padding: 1rem 1.25rem; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; }
+    header h1 { font-size: 1.35rem; }
+    .btn { background-color: var(--primary); color: white; border: none; padding: 0.65rem 1.1rem; border-radius: 0.75rem; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
+    .btn-secondary { background-color: #475569; }
+    .btn-danger { background-color: var(--danger); padding: 0.5rem 0.75rem; font-size: 0.85rem; }
+    .library-content { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: 0.75rem; }
+    .game-card { background-color: var(--surface); padding: 1.1rem; border-radius: 1rem; display: flex; justify-content: space-between; align-items: center; border: 1px solid #334155; }
+    .game-info { flex: 1; cursor: pointer; padding-right: 1rem; }
+    .game-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.25rem; }
+    .game-sub { font-size: 0.8rem; color: var(--text-muted); }
+    .player-bar { background-color: var(--surface); padding: 0.5rem 1rem; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; }
+    .player-bar span { font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+    iframe { flex: 1; width: 100%; height: 100%; border: none; background: #000; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: none; justify-content: center; align-items: flex-end; z-index: 50; }
+    .modal { background: var(--surface); padding: 1.5rem; border-radius: 1.25rem 1.25rem 0 0; width: 100%; max-height: 90dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; }
+    .form-group { display: flex; flex-direction: column; gap: 0.4rem; }
+    .form-group label { font-size: 0.9rem; color: var(--text-muted); }
+    .form-group input, .form-group textarea { background: var(--bg); border: 1px solid #475569; color: var(--text); padding: 0.75rem; border-radius: 0.75rem; font-size: 16px; }
+    .form-group textarea { height: 130px; font-family: monospace; }
+    .modal-actions { display: flex; gap: 0.75rem; }
+    .modal-actions .btn { flex: 1; padding: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div id="libraryView" class="view active">
+    <header>
+      <h1>🎮 Spelhubb</h1>
+      <button class="btn" onclick="openModal()">+ Nytt spel</button>
+    </header>
+    <div class="library-content" id="gameList"></div>
+  </div>
+
+  <div id="playerView" class="view">
+    <div class="player-bar">
+      <button class="btn btn-secondary" onclick="closeGame()">← Tillbaka</button>
+      <span id="activeGameTitle">Spel</span>
+      <button class="btn btn-secondary" onclick="restartGame()">↻</button>
+    </div>
+    <iframe id="gameFrame" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe>
+  </div>
+
+  <div class="modal-overlay" id="addModal">
+    <div class="modal">
+      <h2>Lägg till HTML-spel</h2>
+      <div class="form-group"><label>Spelnamn</label><input type="text" id="gameTitleInput" placeholder="T.ex. Flappy Bird"></div>
+      <div class="form-group"><label>Välj .html-fil</label><input type="file" id="fileInput" accept=".html,.htm,text/html"></div>
+      <div class="form-group"><label>Eller klistra in kod</label><textarea id="gameCodeInput" placeholder="<!DOCTYPE html><html>..."></textarea></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeModal()">Avbryt</button>
+        <button class="btn" onclick="saveGame()">Spara</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js');
+    }
+
+    const defaultGame = {
+      id: 'demo-touch',
+      title: 'Demo: Touch-boll',
+      code: `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"><style>body{margin:0;background:#111;color:#fff;font-family:sans-serif;overflow:hidden;touch-action:none;user-select:none}#t{width:70px;height:70px;background:#3b82f6;border-radius:50%;position:absolute;box-shadow:0 0 20px #3b82f6}#s{position:fixed;top:20px;left:20px;font-size:28px;font-weight:bold}</style></head><body><div id="s">0</div><div id="t"></div><script>let p=0;const t=document.getElementById('t'),s=document.getElementById('s');function m(){t.style.left=Math.random()*(innerWidth-80)+'px';t.style.top=Math.random()*(innerHeight-80)+'px'}t.addEventListener('pointerdown',e=>{e.preventDefault();p++;s.textContent=p;m()});m()<\/script></body></html>`
+    };
+
+    let games = JSON.parse(localStorage.getItem('mobile_html5_games')) || [defaultGame];
+    let currentGame = null;
+    const gameListEl = document.getElementById('gameList');
+
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (!document.getElementById('gameTitleInput').value) {
+        document.getElementById('gameTitleInput').value = file.name.replace(/\.[^/.]+$/, "");
+      }
+      const reader = new FileReader();
+      reader.onload = (ev) => { document.getElementById('gameCodeInput').value = ev.target.result; };
+      reader.readAsText(file);
+    });
+
+    function renderGames() {
+      gameListEl.innerHTML = games.length ? '' : '<p style="text-align:center;color:#94a3b8;margin-top:2rem;">Inga spel ännu.</p>';
+      games.forEach(game => {
+        const card = document.createElement('div');
+        card.className = 'game-card';
+        card.innerHTML = `<div class="game-info" onclick="openGame('${game.id}')"><div class="game-title">${game.title}</div><div class="game-sub">Tryck för att spela</div></div><button class="btn btn-danger" onclick="deleteGame('${game.id}')">Ta bort</button>`;
+        gameListEl.appendChild(card);
+      });
+    }
+
+    function openGame(id) {
+      currentGame = games.find(g => g.id === id);
+      if (!currentGame) return;
+      document.getElementById('activeGameTitle').textContent = currentGame.title;
+      document.getElementById('gameFrame').srcdoc = currentGame.code;
+      document.getElementById('libraryView').classList.remove('active');
+      document.getElementById('playerView').classList.add('active');
+    }
+
+    function closeGame() {
+      document.getElementById('gameFrame').srcdoc = '';
+      document.getElementById('playerView').classList.remove('active');
+      document.getElementById('libraryView').classList.add('active');
+    }
+
+    function restartGame() { if (currentGame) document.getElementById('gameFrame').srcdoc = currentGame.code; }
+    function openModal() { document.getElementById('addModal').style.display = 'flex'; }
+    function closeModal() { document.getElementById('addModal').style.display = 'none'; }
+
+    function saveGame() {
+      const title = document.getElementById('gameTitleInput').value.trim() || 'Mitt Mobilspel';
+      const code = document.getElementById('gameCodeInput').value.trim();
+      if (!code) return alert('Välj en fil eller klistra in kod!');
+      games.push({ id: 'g-' + Date.now(), title, code });
+      localStorage.setItem('mobile_html5_games', JSON.stringify(games));
+      closeModal();
+      renderGames();
+    }
+
+    function deleteGame(id) {
+      if (!confirm('Ta bort spelet?')) return;
+      games = games.filter(g => g.id !== id);
+      localStorage.setItem('mobile_html5_games', JSON.stringify(games));
+      renderGames();
+    }
+
+    renderGames();
+  </script>
+</body>
+</html>
